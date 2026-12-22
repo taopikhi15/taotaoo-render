@@ -1,0 +1,8 @@
+node_modules/
+episodes/*/seg/
+episodes/*/silent.mp4
+episodes/*/*.mp4
+episodes/*/audio/mix.wav
+episodes/*/audio/vo.wav
+episodes/*/web/fonts/*.ttf
+__pycache__/
