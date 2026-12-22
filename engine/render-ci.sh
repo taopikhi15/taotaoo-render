@@ -21,6 +21,19 @@ DIR="$ROOT/episodes/$EPISODE"
 WORKERS="${WORKERS:-4}"
 [ -d "$DIR" ] || { echo "episode not found: $DIR"; exit 1; }
 cd "$DIR"
+
+# /anthropic shots are not stick-figure episodes: no VO/audio/shots.js.
+# Their own render.sh captures frames and encodes the MP4; mirror it to the
+# requested episode folder so the workflow probe/artifact steps find it.
+if [ -f "$DIR/render.sh" ]; then
+  WORKERS="$WORKERS" bash "$DIR/render.sh"
+  if [ "$EPISODE" != "$REQUESTED" ]; then
+    cp "$DIR/$EPISODE.mp4" "$ROOT/episodes/$REQUESTED/$REQUESTED.mp4"
+    echo "mirrored to episodes/$REQUESTED/$REQUESTED.mp4 for workflow artifact step"
+  fi
+  echo "done: $DIR/$EPISODE.mp4"
+  exit 0
+fi
 mkdir -p audio
 
 echo "== decode base64 assets"
