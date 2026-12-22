@@ -95,7 +95,7 @@ def krak():
     for at in [0,.05,.12,.22]:
         i=int(at*SR); m=int(.07*SR)
         x[i:i+m]+=hp(rng.standard_normal(m),1200)*np.exp(-T(m)*70)*.9
-    x+=thud(70,.4,.8)[:n]
+    th=thud(70,.4,.8); x[:len(th)]+=th
     return x
 # whip transitions
 for w in [6.26,12.97,17.9,35.65,46.07]:
