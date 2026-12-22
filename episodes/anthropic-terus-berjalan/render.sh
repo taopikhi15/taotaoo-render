@@ -1,14 +1,18 @@
 #!/usr/bin/env bash
 # Render the /anthropic shot "Terus berjalan": 264 frames, 1080x1920, 60 fps.
 # Frames are captured with Playwright hf-seek (HyperFrames times out on this
-# template in SwiftShader), strided across parallel workers so the expensive
-# live-shader worlds (savanna/steppe/sea) are spread evenly, then encoded.
+# template in SwiftShader). Workers take whole world segments so each
+# non-live world's one-time expose is paid once, not once per worker:
+#   savanna 0-35, steppe 36-70, sea 71-106, dune 107-123, ice 124-138,
+#   orbit 139-151, moon 152-163, mars 164-263 (cuts at 60 fps, END=164).
+# Optimized profile (benchmarked locally, SSIM >= 0.98 vs full profile):
+# non-live expose 12 samples (was 28), live sea 4 / savanna+steppe 3 samples
+# (was 8/4), relief map 1024x1280 (was 2048x2560), traveller SS 2 (was 3).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 EPISODE="$(basename "$DIR")"
-WORKERS="${WORKERS:-4}"
 TOTAL=264
 cd "$DIR"
 
@@ -18,12 +22,21 @@ bash "$ROOT/scripts/decode-assets.sh" "$DIR"
 echo "== prepare template at 60 fps"
 python3 prepare.py
 
-echo "== capture $TOTAL frames with $WORKERS workers"
+echo "== capture $TOTAL frames, segment workers"
 rm -rf frames
 mkdir -p frames
+groups=(
+  "savanna 0-35"
+  "steppe 36-70"
+  "sea 71-106"
+  "dune-ice 107-138"
+  "orbit-moon 139-163"
+  "mars 164-263"
+)
 pids=()
-for ((w = 0; w < WORKERS; w++)); do
-  NODE_PATH="$ROOT/node_modules" node capture.js "$w" "$WORKERS" "$TOTAL" > "capture-$w.log" 2>&1 &
+for g in "${groups[@]}"; do
+  set -- $g
+  NODE_PATH="$ROOT/node_modules" node capture.js "$1" "$2" > "capture-$1.log" 2>&1 &
   pids+=($!)
 done
 fail=0

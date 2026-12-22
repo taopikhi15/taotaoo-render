@@ -145,7 +145,7 @@ const WORLDS = {};
 
 // ---- sea at dusk: 34 travelling waves, sky reflected in every facet, a glitter path under the sun
 WORLDS.sea = {
-  traveller: 'ship', live: 8, lens: 2.4,
+  traveller: 'ship', live: 4, lens: 2.4,
   key: { from: [.86, -.5], wrap: 2.6, hard: 2.2, sun: [2.2, 1., .4], amb: [.09, .075, .08] },
   shadow: { dir: [-.05, 1], len: .62, dark: .7, tint: [.3, .3, .34] },              // on water this reads as a reflection
   air: [.62, .33, .2, .06],
@@ -463,7 +463,7 @@ WORLDS.mars = {
 
 // ---- savanna at first light: a hazy sun, an acacia, backlit grass
 WORLDS.savanna = {
-  traveller: 'runners', live: 4, edge: 0.22, lens: 3,
+  traveller: 'runners', live: 3, edge: 0.22, lens: 3,
   key: { from: [.7, -.7], wrap: 2.4, hard: 2, sun: [2.6, 1.5, .55], amb: [.045, .03, .022] },
   air: [.75, .42, .15, .06],
   grade: { exp: .98, con: .3, sat: .98, vig: .66, bloom: .1 },
@@ -495,7 +495,7 @@ WORLDS.savanna = {
 
 // ---- the steppe at night: the Milky Way, and one torch
 WORLDS.steppe = {
-  traveller: 'rider', edge: 0.3, live: 4, lens: 3,
+  traveller: 'rider', edge: 0.3, live: 3, lens: 3,
   key: { from: [.1, -1], wrap: 4, hard: 1.5, sun: [1.5, .68, .2], amb: [.02, .028, .04] },
   grade: { exp: 1.0, con: .26, sat: .98, vig: .5, bloom: .1, grain: .07 },
   look: `
@@ -735,7 +735,7 @@ function pass(prog, to, inputs = {}, uniforms = {}) {              // one full-s
 }
 
 // --- 1. relief map: heights once per world in 32-bit, then heights + slopes with mips (mips keep the far ground from shimmering)
-const MAPW = 2048, MAPH = 2560;
+const MAPW = 1024, MAPH = 1280;
 let mapTmp = null;
 function bakeMap(name) {
   const w = WORLDS[name];
@@ -789,7 +789,7 @@ function expose(b, t, n) {                // n samples on a low-discrepancy patt
 }
 
 // --- 3. the frame: world + the traveller's shadow + the traveller + whatever moves in front
-const TRW = 480, TRH = 300, TRX = 240, TRY = 246, TRS = 3;                // traveller canvas: px in the film, where his feet are, supersampling
+const TRW = 480, TRH = 300, TRX = 240, TRY = 246, TRS = 2;                // traveller canvas: px in the film, where his feet are, supersampling
 const trCanvas = document.createElement('canvas'); trCanvas.width = TRW * TRS; trCanvas.height = TRH * TRS;
 const tg = trCanvas.getContext('2d');
 const trTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, trTex);
@@ -855,7 +855,7 @@ const UPS = LV.slice(0, -1).map((l) => target(l.w, l.h));
 // shoot({world, t, x, frame, draw(g, t), lift, lean}): films one frame of one world
 function shoot({ world: name, t, x, frame, lift = 0 }) {
   const b = world(name), w = b.w, tr = TRAVELLERS[w.traveller];
-  if (w.live) { const n = w.live === true ? 8 : w.live; expose(b, t, n); } else if (b.done < 0) { expose(b, 0, 28); b.done = 1; }
+  if (w.live) { const n = w.live === true ? 8 : w.live; expose(b, t, n); } else if (b.done < 0) { expose(b, 0, 12); b.done = 1; }
   const up = lift + (tr.lift ? tr.lift(t) : 0);
   tg.setTransform(1, 0, 0, 1, 0, 0); tg.clearRect(0, 0, trCanvas.width, trCanvas.height);
   tg.setTransform(TRS, 0, 0, TRS, TRX * TRS, TRY * TRS); tg.lineJoin = tg.lineCap = 'round';
