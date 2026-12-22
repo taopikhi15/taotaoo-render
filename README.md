@@ -1,7 +1,7 @@
 # taotaoo-render
 
 Pipeline render episode animasi stick-figure Tao vs Pak Darman (9:16,
-1080x1920, 30fps) yang dijalankan di GitHub Actions. Authoring episode
+1080x1920, 60fps) yang dijalankan di GitHub Actions. Authoring episode
 dilakukan di luar repo ini; repo ini hanya menerima file episode jadi,
 me-render-nya di runner, dan meng-upload MP4 final sebagai workflow artifact.
 
@@ -14,6 +14,9 @@ me-render-nya di runner, dan meng-upload MP4 final sebagai workflow artifact.
 
 Otomatis: setiap push yang menyentuh `episodes/**`, `engine/**`, workflow,
 `package.json`, atau `requirements.txt` memicu workflow **Render episode**.
+Push me-render episode yang dinamai di `episodes/render-target.txt`
+(marker target render; ubah isinya saat menambah episode baru), bukan
+selalu episode default workflow.
 
 Manual: tab **Actions → Render episode → Run workflow**, isi nama episode
 (default `tao-paku-stick`).
@@ -27,8 +30,9 @@ Unduh MP4-nya dari sana untuk QC/publikasi.
 1. Buat folder `episodes/<nama-episode>/` berisi:
    - `script.json`, `captions.json`
    - `audio.py` (musik + SFX, menghasilkan `audio/mix.wav`)
-   - `audio/vo.wav.b64` — voiceover, di-encode base64
-     (`base64 -w 76 vo.wav > vo.wav.b64`); timing kata harus sudah jadi.
+   - `audio/vo.mp3.b64` (ringkas, disarankan) atau `audio/vo.wav.b64` —
+     voiceover, di-encode base64 (`base64 -w 76 vo.mp3 > vo.mp3.b64`);
+     timing kata harus sudah jadi.
      Kalau file-nya besar, pecah jadi `vo.wav.b64.part01`, `.part02`, dst
      (maks ~1,5MB per part, batas ukuran upload) — decoder menyambungnya
      kembali otomatis sebelum render
@@ -57,7 +61,9 @@ sebelum render (`scripts/decode-assets.sh`).
 engine/render.js               renderer Playwright (canvas -> ffmpeg)
 engine/render-ci.sh            decode aset, mix audio, render segmen paralel, mux
 scripts/decode-assets.sh       decode *.b64 -> binary
+episodes/render-target.txt     episode yang di-render saat push
 episodes/tao-paku-stick/       episode "Trik Paku Tumpul" (Tao vs Pak Darman)
+episodes/tao-es-batu/          episode "Kenapa Es Batu Mengapung?"
 package.json                   playwright
 requirements.txt               numpy, scipy, soundfile
 ```

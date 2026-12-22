@@ -7,7 +7,16 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-EPISODE="${1:?usage: render-ci.sh <episode>}"
+REQUESTED="${1:?usage: render-ci.sh <episode>}"
+# Push-triggered runs always pass the workflow default episode. The committed
+# marker episodes/render-target.txt names the episode a push should render,
+# so authoring a new episode renders that episode, not the default.
+EPISODE="$REQUESTED"
+if [ -f "$ROOT/episodes/render-target.txt" ]; then
+  TARGET="$(tr -d '[:space:]' < "$ROOT/episodes/render-target.txt")"
+  if [ -n "$TARGET" ] && [ -d "$ROOT/episodes/$TARGET" ]; then EPISODE="$TARGET"; fi
+fi
+echo "requested episode: $REQUESTED; rendering: $EPISODE"
 DIR="$ROOT/episodes/$EPISODE"
 WORKERS="${WORKERS:-4}"
 [ -d "$DIR" ] || { echo "episode not found: $DIR"; exit 1; }
@@ -17,7 +26,12 @@ mkdir -p audio
 echo "== decode base64 assets"
 bash "$ROOT/scripts/decode-assets.sh" "$DIR"
 
-[ -f audio/vo.wav ] || { echo "audio/vo.wav missing (expected vo.wav or vo.wav.b64)"; exit 1; }
+# VO may ship as compact vo.mp3.b64 instead of vo.wav.b64; decode-assets
+# already turned it into audio/vo.mp3, convert losslessly to wav for mixing.
+if [ ! -f audio/vo.wav ] && [ -f audio/vo.mp3 ]; then
+  ffmpeg -v error -y -i audio/vo.mp3 -ac 1 -ar 44100 audio/vo.wav
+fi
+[ -f audio/vo.wav ] || { echo "audio/vo.wav missing (expected vo.wav, vo.wav.b64 or vo.mp3.b64)"; exit 1; }
 # NOTE: vo.wav is NOT silence-trimmed here. Episode word timings
 # (web/words.js) are built against the untrimmed file, including its
 # intentional leading gap, so trimming would desync captions and SFX.
@@ -51,4 +65,11 @@ ffmpeg -v error -y -i silent.mp4 -i audio/mix.wav -map 0:v -map 1:a -c:v copy \
   -c:a aac -b:a 192k -ar 48000 -shortest -movflags +faststart "$EPISODE.part.mp4"
 mv "$EPISODE.part.mp4" "$EPISODE.mp4"
 ls -lh "$EPISODE.mp4"
+# The workflow probe/artifact steps address episodes/$REQUESTED/$REQUESTED.mp4
+# (the workflow default on push). Mirror the rendered file there when the
+# marker redirected the render, so those steps find the fresh result.
+if [ "$EPISODE" != "$REQUESTED" ]; then
+  cp "$EPISODE.mp4" "$ROOT/episodes/$REQUESTED/$REQUESTED.mp4"
+  echo "mirrored to episodes/$REQUESTED/$REQUESTED.mp4 for workflow artifact step"
+fi
 echo "done: $DIR/$EPISODE.mp4"
