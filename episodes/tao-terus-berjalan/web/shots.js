@@ -87,7 +87,7 @@ SHOTS.push({ start: S[2], end: S[3], tr: 'cut', draw(ctx, lt, t) {
     legs: { L: [.16, -.05], R: [.16, -.05] },
     face: { eyes: 'normal', look: [-.7, .2], mouth: 'flat', blink: blinkAt(t, [S[2] + 3.2]) },
   }));
-  if (lt > 3.4) tokText(ctx, 400, 620, 'jalan di tempat...', (lt - 3.4) / 1.4, '#cfe3ff', 76);
+  if (lt > 3.4) tokText(ctx, 460, 620, 'jalan di tempat...', (lt - 3.4) / 1.4, '#cfe3ff', 62);
   dusk(ctx, .14);
 } });
 // 4 — Pak Darman menunjuk horizon: lihat dulu ke sana
@@ -136,7 +136,7 @@ SHOTS.push({ start: SHOT_END, end: S[6], tr: 'cut', draw(ctx, lt, t) {
     legs: { L: [.16, -.05], R: [.16, -.05] },
     face: { eyes: 'normal', look: [.8, .1], mouth: 'smile', browUp: .3, blink: blinkAt(t, [SHOT_END + 2.2]) },
   }));
-  if (lt > 2.6) tokText(ctx, 540, 600, 'berhenti yang jangan', (lt - 2.6) / 1.4, '#ffd9a0', 78);
+  if (lt > 2.6) tokText(ctx, 540, 600, 'berhenti yang jangan', (lt - 2.6) / 1.4, '#ffd9a0', 60);
   dusk(ctx, .10);
 } });
 // 7 — Tao: tetap jalan aja ya, Pak?
@@ -178,6 +178,6 @@ SHOTS.push({ start: S[7], end: TOTAL, tr: 'cut', draw(ctx, lt, t) {
     legs: { L: [.18, -.06], R: [.18, -.06] },
     face: { eyes: 'normal', look: [.6, .1], mouth: 'smile', blink: blinkAt(t, [S[7] + 2.6]) },
   }));
-  if (lt > 3.2) tokText(ctx, 540, 560, 'fase dunia mana?', (lt - 3.2) / 1.6, '#ffd9a0', 84);
+  if (lt > 3.2) tokText(ctx, 540, 560, 'fase dunia mana?', (lt - 3.2) / 1.6, '#ffd9a0', 76);
   dusk(ctx, .06);
 } });
