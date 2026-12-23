@@ -105,12 +105,28 @@ def plate_frame(name, zoom, cx=0.5, cy=0.5, sway=0.0, shake=0.0, t=0.0):
     x0 = int(clamp01(cx)*src.width - cw/2); y0 = int(clamp01(cy)*src.height - ch/2)
     x0 = max(0, min(src.width-cw, x0)); y0 = max(0, min(src.height-ch, y0))
     fr = src.crop((x0, y0, x0+cw, y0+ch)).resize((W, H), Image.LANCZOS).convert("RGBA")
-    if sway:
-        arr = np.asarray(fr).copy()
-        for y in range(0, int(H*0.55), 4):
-            off = int(sway*(1-y/(H*0.55))**1.5)
-            if off: arr[y:y+4] = np.roll(arr[y:y+4], off, axis=1)
-        fr = Image.fromarray(arr, "RGBA")
+    # 2.5D hybrid: geser per band kedalaman (langit lambat berlawanan,
+    # rumah tengah sedang, jalan/foreground paling cepat) + ayun jemuran/pohon.
+    arr = np.asarray(fr).copy()
+    yy = np.linspace(0, 1, H)
+    depth = -0.45*np.clip(1-yy/0.42, 0, 1)**1.4 + 0.55*np.exp(-((yy-0.58)/0.20)**2) \
+            + 1.25*np.clip((yy-0.72)/0.28, 0, 1)**1.6
+    cam = 13*math.sin(t*0.32) + 7*math.sin(t*0.11+1.3)
+    sway_arr = sway*np.clip(1-yy/0.55, 0, 1)**1.5 \
+        + 3.2*np.sin(t*1.7+yy*9.0)*np.exp(-((yy-0.52)/0.16)**2) \
+        + 2.0*np.sin(t*2.3+yy*14.0)*np.clip((yy-0.78)/0.22, 0, 1)
+    offs = np.round(cam*depth + sway_arr).astype(int)
+    for y in range(0, H, 2):
+        off = int(offs[y])
+        if off:
+            row = arr[y:y+2]
+            if off > 0: arr[y:y+2] = np.concatenate([np.repeat(row[:, :1], off, 1), row[:, :-off]], 1)
+            else: arr[y:y+2] = np.concatenate([row[:, -off:], np.repeat(row[:, -1:], -off, 1)], 1)
+    fr = Image.fromarray(arr, "RGBA")
+    # foreground blur tipis di dasar frame, bergerak paling cepat
+    fg = fr.crop((0, int(H*0.90), W, H)).filter(ImageFilter.GaussianBlur(5))
+    mask = Image.linear_gradient("L").resize((W, H-int(H*0.90))).point(lambda v: int(v*0.55))
+    fr.paste(fg, (int(cam*1.6), int(H*0.90)), mask)
     if shake:
         dx = int(shake*math.sin(t*47)); dy = int(shake*0.7*math.cos(t*53))
         fr = fr.crop((-dx, -dy, W-dx, H-dy)) if False else fr.transform(
@@ -136,6 +152,118 @@ def pip_overlay(fr, t, cx, cy, h=300, tilt=0.0):
     if (t % 1.7) < 0.11:
         ex = cx + (EYE[0]-0.5)*s.width; ey = cy + 20*math.sin(t*2.5) + (EYE[1]-0.5)*s.height
         ImageDraw.Draw(fr, "RGBA").ellipse([ex-30, ey-6, ex+30, ey+6], fill=(240, 248, 255, 235))
+
+
+# ---------- dunia hidup 2.5D hybrid ----------
+def _cloud_sprite(w, seed):
+    r = np.random.default_rng(seed)
+    im = Image.new("RGBA", (w, int(w*0.42)), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    for _ in range(16):
+        cx, cy = r.uniform(0.12, 0.88)*w, r.uniform(0.35, 0.75)*im.height
+        rw, rh = r.uniform(0.16, 0.34)*w, r.uniform(0.20, 0.38)*im.height
+        d.ellipse([cx-rw/2, cy-rh/2, cx+rw/2, cy+rh/2], fill=(255, 252, 244, 105))
+    return im.filter(ImageFilter.GaussianBlur(w*0.035))
+CLOUDS = [(_cloud_sprite(w, 40+i), x, y, sp) for i, (w, x, y, sp) in enumerate(
+    [(620, 0.05, 0.10, 9), (460, 0.55, 0.20, 14), (760, 0.30, 0.045, 6),
+     (380, 0.82, 0.30, 18), (540, 0.68, 0.13, 11)])]
+PAPERS = [(rng.uniform(0, W), rng.uniform(0.25, 0.95), rng.uniform(0.5, 1.0),
+           rng.uniform(0, 6.28)) for _ in range(9)]
+
+def world_life(fr, t, kind="village", grav=0.0, fall=0.0):
+    """Elemen dunia bergerak sendiri. grav 0..1 = gravitasi hilang bertahap,
+    fall 0..1 = semua jatuh bersamaan."""
+    d = ImageDraw.Draw(fr, "RGBA")
+    # awan cumulus melayang + morph halus
+    for i, (spr, x0, y0, sp) in enumerate(CLOUDS):
+        xx = ((x0*W + t*sp*(1+2.2*grav)) % (W+spr.width)) - spr.width/2
+        yy = y0*H + 14*math.sin(t*0.22+i*1.7) - 60*grav
+        sc = 1 + 0.045*math.sin(t*0.35+i*2.1)
+        paste_rot(fr, spr.resize((int(spr.width*sc), int(spr.height*(2-sc))), Image.BICUBIC),
+                  xx, yy, 1.2*math.sin(t*0.18+i))
+    # burung jauh melintas (hilang saat semua jatuh)
+    if fall < 0.4:
+        for j in range(3):
+            bx = ((t*(26+9*j) + j*430) % (W+240)) - 120
+            by = H*(0.16+0.05*j) + 26*math.sin(t*0.9+j*2.0) - 90*grav
+            flap = 9*math.sin(t*9+j*2.4); sz = 17-3*j
+            d.arc([bx-sz, by-sz+flap*0.4, bx, by+sz*0.7], 200, 335, fill=(40, 55, 80, 190), width=4)
+            d.arc([bx, by-sz+flap*0.4, bx+sz, by+sz*0.7], 205, 340, fill=(40, 55, 80, 190), width=4)
+    if kind in ("village", "lamp", "eskalasi", "closing"):
+        # jemuran/bendera berkibar di tepi atas; talinya ikut terangkat saat gravitasi hilang
+        for side, cols in [(0, [(240,120,110),(250,220,150),(150,200,230)]),
+                           (1, [(170,220,170),(250,180,200),(240,240,230)])]:
+            x_base = -30 if side == 0 else W+30
+            x_end = W*0.27 if side == 0 else W*0.73
+            y_line = H*0.235 - 130*grav + 10*math.sin(t*1.8+side*2)
+            pts = []
+            for k in range(21):
+                u = k/20
+                pts.append((lerp(x_base, x_end, u),
+                            y_line + 34*math.sin(u*math.pi)*(1-1.6*grav)
+                            + 7*math.sin(t*3.1+u*7+side)))
+            d.line(pts, fill=(70, 60, 55, 200), width=3)
+            for c_i, col in enumerate(cols):
+                u = 0.22+0.27*c_i
+                cx = lerp(x_base, x_end, u)
+                cy = y_line + 34*math.sin(u*math.pi)*(1-1.6*grav) + 7*math.sin(t*3.1+u*7+side)
+                wdt, hgt = 52, 68+34*grav
+                wav = 15*math.sin(t*5.2+c_i*1.9+side*3)
+                poly = [(cx-wdt/2, cy), (cx+wdt/2, cy+6*math.sin(t*4+c_i)),
+                        (cx+wdt/2+wav, cy+hgt), (cx+wdt/6+wav*0.6, cy+hgt+12*math.sin(t*6+c_i)),
+                        (cx-wdt/2+wav*0.4, cy+hgt*0.92)]
+                d.polygon(poly, fill=col+(185,))
+    # daun bentuk daun berputar + kertas: yang ringan lepas duluan
+    for (lx, ly, s, sp, ph) in LEAVES[:30]:
+        rise = grav*ease_io(clamp01(grav*1.5-0.1))
+        yy = (ly - t*60*sp*rise + fall*t*900*sp) % H if (grav or fall) else (ly+30*math.sin(t*sp+ph)) % H
+        xx = (lx + 60*math.sin(t*sp*1.4+ph)) % W
+        ang = t*(40+70*grav)*sp+ph*57
+        leaf = Image.new("RGBA", (44, 44), (0, 0, 0, 0))
+        ImageDraw.Draw(leaf).ellipse([4, 14, 40, 30], fill=(105, 175, 85, 225))
+        paste_rot(fr, leaf.resize((int(s*2.4), int(s*2.4))), xx, yy, ang)
+    for (lx, y0, sp, ph) in (PAPERS[:5] if (grav>0.12 or fall>0) else []):
+        k = ease_io(clamp01((grav-0.08)*1.7)) if grav else 0.0
+        yy = y0*H - k*H*0.55*sp + fall*H*0.8 + 18*math.sin(t*2.2+ph)
+        xx = (lx + 90*math.sin(t*0.9*sp+ph) + t*14*k) % W
+        pap = Image.new("RGBA", (58, 74), (0, 0, 0, 0))
+        pd = ImageDraw.Draw(pap); pd.rectangle([3, 3, 55, 71], fill=(250, 248, 238, 235))
+        for ln in range(4): pd.line([12, 18+ln*13, 46, 18+ln*13], fill=(150, 160, 175, 200), width=3)
+        paste_rot(fr, pap, xx, yy % (H+80)-40, 55*math.sin(t*1.6*sp+ph)+120*k)
+    if kind in ("harbor", "pulau", "eskalasi"):
+        # gelembung/bola air melayang berputar + riak
+        for j in range(9):
+            bx = (j*137 + 80*math.sin(t*0.7+j*1.9)) % W
+            by = (H*(0.30+0.07*j) - t*(26+8*j)*(0.4+grav) + fall*t*700) % H
+            r = 22+15*((j*37) % 4)
+            d.ellipse([bx-r, by-r, bx+r, by+r], outline=(190, 235, 255, 170), width=4)
+            d.ellipse([bx-r*0.45, by-r*0.55, bx-r*0.05, by-r*0.15], fill=(255, 255, 255, 150))
+            d.arc([bx-r*0.8, by-r*0.8, bx+r*0.8, by+r*0.8], t*70+j*40, t*70+j*40+110,
+                  fill=(120, 205, 240, 150), width=5)
+        if kind == "harbor":
+            for j in range(6):
+                rx = (j*191+60) % W; ry = H*(0.80+0.028*j)
+                rr = 30+((t*46+j*37) % 90)
+                d.ellipse([rx-rr, ry-rr*0.22, rx+rr, ry+rr*0.22],
+                          outline=(200, 240, 255, max(0, 130-int(rr))), width=3)
+    # debu/partikel cahaya
+    for (lx, ly, s, sp, ph) in LEAVES[30:]:
+        xx = (lx + 34*math.sin(t*sp+ph)) % W
+        yy = (ly + 20*math.cos(t*sp*0.8+ph) - 120*grav) % H
+        d.ellipse([xx, yy, xx+5, yy+5], fill=(255, 244, 205, 85))
+    return fr
+
+def staged_props(fr, t, grav):
+    """Benda berat lepas belakangan: ember/ikan setelah daun/kertas."""
+    kb = ease_io(clamp01((grav-0.35)*1.8))
+    if kb > 0:
+        paste_rot(fr, scaled(BUCKET, 190), W*0.86+36*math.sin(t*1.3),
+                  H*(0.84-0.46*kb)+14*math.sin(t*1.8), -50*kb+12*math.sin(t*1.5))
+    kf = ease_io(clamp01((grav-0.22)*1.9))
+    if kf > 0:
+        paste_rot(fr, scaled(FISH, 130), W*(0.14+0.10*math.sin(t*0.8)),
+                  H*(0.78-0.50*kf)+12*math.sin(t*2.6), 24*math.sin(t*1.9)+40*kf)
+    return fr
 
 # ---------- klip ----------
 def clip1(t):  # 0-4 hook, standar v2
@@ -188,6 +316,7 @@ def clip1(t):  # 0-4 hook, standar v2
         bp = ease_io(clamp01((t-1.35)/3.4))
         paste_rot(fr, scaled(BUCKET, 240), W*(0.16+0.10*math.sin(bp*math.pi)),
                   H*(0.86-0.44*bp), -38*bp+10*math.sin(t*1.7))
+    world_life(fr, t, "village", grav=lift)
     particles(fr, t, "up", 0.35+lift)
     return fr
 
@@ -201,17 +330,24 @@ def clip_plate(t, dur, name, z0, z1, cx0, cx1, cy0, cy1, mode="up", shake=0.0, s
 def scene(t):
     if t < 4.0: return clip1(t)
     if t < 10.5:  # lepas pijakan: pegangan tiang, orbit pelan
-        fr = clip_plate(t-4.0, 6.5, "plate-lamp", 1.18, 1.02, 0.42, 0.54, 0.46, 0.42)
+        lt = t-4.0; g = ease_io(clamp01(lt/5.2))
+        fr = clip_plate(lt, 6.5, "plate-lamp", 1.18, 1.02, 0.42, 0.54, 0.46, 0.42)
+        world_life(fr, t, "lamp", grav=0.35+0.65*g); staged_props(fr, t, 0.3+0.7*g)
         return fr
     if t < 15.9:  # semua melayang (kf2: Bara/Mara/Pak Jagat/truk)
-        return clip_plate(t-10.5, 5.4, "plate-eskalasi", 1.02, 1.16, 0.5, 0.5, 0.52, 0.44)
+        fr = clip_plate(t-10.5, 5.4, "plate-eskalasi", 1.02, 1.16, 0.5, 0.5, 0.52, 0.44)
+        world_life(fr, t, "eskalasi", grav=1.0); staged_props(fr, t, 1.0)
+        return fr
     if t < 20.1:  # inersia pelabuhan, tracking lateral
-        return clip_plate(t-15.9, 4.2, "plate-harbor", 1.14, 1.06, 0.38, 0.60, 0.48, 0.46, mode="drift")
+        fr = clip_plate(t-15.9, 4.2, "plate-harbor", 1.14, 1.06, 0.38, 0.60, 0.48, 0.46, mode="drift")
+        world_life(fr, t, "harbor", grav=1.0); staged_props(fr, t, 1.0)
+        return fr
     if t < 22.9:  # zoom pulau + beat hening
         lt = t-20.1
         k = ease_io(clamp01(lt/1.9))
         fr = plate_frame("plate-pulau", lerp(1.28, 1.0, k), 0.5, lerp(0.42, 0.5, k),
                          sway=3*math.sin(t*1.4), t=t)
+        world_life(fr, t, "pulau", grav=1.0 if lt < 2.45 else 0.4)
         particles(fr, t, "drift", 0.5)
         if lt > 2.45:  # flash gravitasi kembali
             a = int(120*clamp01((lt-2.45)/0.35)*(1-clamp01((lt-2.45)/0.35))*4/1.0)
@@ -226,6 +362,7 @@ def scene(t):
         for (lx, ly, s, sp, ph) in LEAVES[:34]:
             yy = (ly + lt*1500*sp) % H; xx = (lx + 30*math.sin(ph)) % W
             d.line([xx, yy, xx, yy+90+120*k], fill=(255, 255, 255, 70), width=3)
+        world_life(fr, t, "eskalasi", grav=0.0, fall=k)
         particles(fr, t, "down", 1.4)
         return fr
     if t < 31.4:  # pendaratan kf4 + shake awal + debu
@@ -233,6 +370,7 @@ def scene(t):
         shake = 9*math.exp(-lt*3.2) if lt < 1.2 else 0.0
         fr = clip_plate(lt, 4.2, "plate-penutup", 1.14, 1.05, 0.5, 0.5, 0.55, 0.5,
                         mode="drift", shake=shake, sway=4.0)
+        world_life(fr, t, "village", grav=0.12*math.exp(-lt*1.4))
         if lt < 1.6:
             d = ImageDraw.Draw(fr, "RGBA")
             for j in range(26):
@@ -244,6 +382,7 @@ def scene(t):
     # penutup loop: pull-back, daun terangkat lagi di akhir
     lt = t-31.4; dur = DUR-31.4
     fr = clip_plate(lt, dur, "plate-closing", 1.16, 1.0, 0.5, 0.5, 0.56, 0.48, mode="drift", sway=5.0)
+    world_life(fr, t, "closing", grav=0.0)
     if lt > dur-2.2:
         k = ease_io(clamp01((lt-(dur-2.2))/2.0))
         d = ImageDraw.Draw(fr, "RGBA")
